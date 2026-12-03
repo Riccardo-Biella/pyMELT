@@ -1,0 +1,13 @@
+# Python 3.10 or newer is required.
+
+# Algorithm, batch runner and plotting
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+
+# Notebooks in src/batch/
+jupyter
+
+# Web GUI (python -m pymelt_gui)
+flask>=3.0
+flask-socketio>=5.4

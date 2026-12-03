@@ -1,0 +1,235 @@
+<!-- Left column: DATA SOURCE + (experimental: folder picker + file list)
+                                or (simulator: sample list + output + Run/Save).
+                  Energy filter at the bottom is shared. -->
+<div class="p-4 space-y-5 text-sm">
+  <!-- Phase 1: the data source is chosen by the Simulate/Deconvolute mode
+       buttons in the header — no radio here. -->
+
+  <!-- EXPERIMENTAL mode -->
+  <div x-show="dataSource === 'experimental'" class="space-y-2">
+    <div class="text-xs uppercase tracking-wide text-slate-500">Folder</div>
+    <div id="tour-folder" class="flex gap-2">
+      <input type="text" x-model="folderPath" @keydown.enter="loadFolder"
+             placeholder="C:/path/to/folder"
+             class="flex-1 min-w-0 rounded border border-slate-300 px-2 py-1 text-sm font-mono">
+      <button type="button"
+              class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-sm"
+              title="Open native folder picker" @click="onPickFolder">Browse…</button>
+    </div>
+    <div class="flex gap-2">
+      <button type="button"
+              class="flex-1 rounded bg-accent text-white hover:bg-blue-700 px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+              @click="loadFolder"
+              :disabled="!folderPath || loading.files"
+              x-text="loading.files ? 'Loading…' : 'Load folder'"></button>
+    </div>
+    <p class="text-[11px] leading-relaxed text-slate-500">
+      Reads existing .dat files in this folder and its subfolders.
+      To use summed spectra, choose the batch_data folder created by MELT_preparer.
+    </p>
+
+    <div x-show="files.length > 0"
+         class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1.5">
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" x-model="batchMode.enabled" class="text-accent">
+        <span class="text-xs font-medium text-slate-700">Batch deconvolution</span>
+      </label>
+      <p class="text-[11px] leading-relaxed text-slate-500">
+        Checked samples are used for batch runs and the Compare samples plot.
+      </p>
+      <div class="flex items-center gap-2 text-xs">
+        <button type="button" @click="setGroupSelection(true)"
+                class="text-accent hover:underline">Select all</button>
+        <button type="button" @click="setGroupSelection(false)"
+                class="text-slate-500 hover:underline">Clear</button>
+        <span class="ml-auto text-slate-500"
+              x-text="`${comparisonSelectedCount} selected`"></span>
+      </div>
+    </div>
+
+    <ul class="mt-2 space-y-0.5">
+      <template x-for="(f, idx) in files" :key="f.name">
+        <li class="relative">
+          <div :class="selectedFileIdx === idx
+                ? 'bg-accentSoft text-accent border-accent'
+                : 'border-transparent hover:bg-slate-50'"
+               class="rounded border flex items-stretch">
+            <label class="pl-2 pr-1 flex items-center" title="Include in comparison and batch deconvolution">
+              <input type="checkbox" x-model="f.selectedForGroup"
+                     @click.stop @change.stop="onGroupSelectionChanged"
+                     :aria-label="`Select ${f.name} for comparison and batch`"
+                     class="text-accent">
+            </label>
+            <!-- Phase 9: style swatch button (click to open color/linestyle popover) -->
+            <button type="button" @click.stop="openStyling('files', idx)"
+                    class="px-1.5 flex items-center"
+                    :title="(f.style && f.style.color ? 'color: ' + f.style.color : 'auto color') +
+                            ' · linestyle: ' + ((f.style && f.style.linestyle) || 'solid')">
+              <span class="block w-3 h-3 rounded-sm border border-slate-300"
+                    :style="(f.style && f.style.color) ? `background:${f.style.color}` : 'background:repeating-linear-gradient(45deg,#e2e8f0,#e2e8f0 2px,#fff 2px,#fff 4px)'"></span>
+            </button>
+            <button type="button" @click="selectFile(idx)"
+                    class="flex-1 text-left px-2 py-1 flex items-center justify-between text-sm min-w-0">
+              <span class="truncate font-mono text-xs" x-text="f.name"></span>
+              <span class="ml-2 flex items-center gap-1 flex-shrink-0 text-xs">
+                <!-- Phase 10: MaxEnt-failed chip -->
+                <span x-show="f.maxent_failed"
+                      class="text-err font-medium"
+                      title="At least one cached run for this file produced a non-finite distribution. Re-run with tighter constraints (cutoff, entweight) to see if it converges.">⚠ MaxEnt</span>
+                <span :class="f.cached
+                        ? (f.fingerprint_status === 'mismatch' ? 'text-warn'
+                           : f.fingerprint_status === 'unknown' ? 'text-slate-400'
+                           : 'text-ok')
+                        : 'text-slate-400'"
+                      :title="f.cached
+                        ? (f.fingerprint_status === 'mismatch' ? 'file changed since cache was written — re-run to refresh'
+                           : f.fingerprint_status === 'unknown' ? 'cached (unverified — no fingerprint yet)'
+                           : 'cached — file unchanged')
+                        : ''"
+                      x-text="f.cached
+                        ? (f.fingerprint_status === 'mismatch' ? '⚠ stale'
+                           : f.fingerprint_status === 'unknown' ? '✓ cached?'
+                           : '✓ cached')
+                        : ''"></span>
+              </span>
+            </button>
+          </div>
+          <!-- Styling popover (anchored to this chip) -->
+          <div x-show="stylingMode === 'files' && stylingFor === idx"
+               @click.outside="closeStyling()"
+               class="absolute z-20 left-0 top-full mt-1 w-56 rounded border border-slate-200 bg-white shadow-md p-2 text-xs space-y-2">
+            {% include "_style_popover.html" %}
+          </div>
+        </li>
+      </template>
+      <li x-show="files.length === 0 && !loading.files" class="text-xs text-slate-400 px-2">
+        No files yet — pick a folder and click Load.
+      </li>
+    </ul>
+  </div>
+
+  <!-- SIMULATOR mode -->
+  <div x-show="dataSource === 'simulator'" class="space-y-3">
+    <!-- Sample list -->
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <div class="text-xs uppercase tracking-wide text-slate-500">Samples</div>
+        <button type="button" @click="simAddSample"
+                class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-0.5 text-xs">
+          + Add
+        </button>
+      </div>
+      <ul class="space-y-0.5">
+        <template x-for="(s, idx) in sim.samples" :key="idx">
+          <li class="relative">
+            <div :class="sim.selectedIdx === idx
+                    ? 'bg-accentSoft text-accent border-accent'
+                    : 'border-transparent hover:bg-slate-50'"
+                 class="rounded border flex items-stretch">
+              <!-- Phase 9: style swatch -->
+              <button type="button" @click.stop="openStyling('sim', idx)"
+                      class="px-1.5 flex items-center"
+                      :title="(s.style && s.style.color ? 'color: ' + s.style.color : 'auto color') +
+                              ' · linestyle: ' + ((s.style && s.style.linestyle) || 'solid')">
+                <span class="block w-3 h-3 rounded-sm border border-slate-300"
+                      :style="(s.style && s.style.color) ? `background:${s.style.color}` : 'background:repeating-linear-gradient(45deg,#e2e8f0,#e2e8f0 2px,#fff 2px,#fff 4px)'"></span>
+              </button>
+              <button type="button" @click="simSelectSample(idx)"
+                      class="flex-1 text-left px-2 py-1 flex items-center justify-between text-sm min-w-0">
+                <span class="truncate font-mono text-xs" x-text="s.name"></span>
+                <span class="ml-2 text-xs flex-shrink-0 text-slate-500"
+                      x-text="`long τ = ${simLongTauLabel(s)}`"></span>
+              </button>
+              <button type="button" @click="simRemoveSample(idx)"
+                      class="text-slate-400 hover:text-err px-2"
+                      title="Remove sample">×</button>
+            </div>
+            <div x-show="stylingMode === 'sim' && stylingFor === idx"
+                 @click.outside="closeStyling()"
+                 class="absolute z-20 left-0 top-full mt-1 w-56 rounded border border-slate-200 bg-white shadow-md p-2 text-xs space-y-2">
+              {% include "_style_popover.html" %}
+            </div>
+          </li>
+        </template>
+        <li x-show="sim.samples.length === 0" class="text-xs text-slate-400 px-2">
+          No samples — click + Add to start.
+        </li>
+      </ul>
+    </div>
+
+    <!-- Output -->
+    <div class="border-t border-slate-200 pt-3 space-y-2">
+      <div class="text-xs uppercase tracking-wide text-slate-500">Output</div>
+      <input type="text" x-model="sim.globals.output_dir"
+             placeholder="Data/SimulatedSamples"
+             class="w-full rounded border border-slate-300 px-2 py-1 text-sm font-mono">
+      <!-- Phase 4: energy label is derived from the resolution preset (see the
+           Simulation tab) so the filename can't mismatch the IRF. -->
+      <div class="flex items-center gap-2">
+        <input type="text" x-model="sim.globals.energy_label" readonly
+               title="Auto-derived from the resolution preset (Simulation tab)"
+               class="flex-1 rounded border border-slate-200 bg-slate-50 text-slate-500 px-2 py-1 text-sm font-mono">
+        <span class="text-xs text-slate-400 whitespace-nowrap">← resolution</span>
+      </div>
+    </div>
+
+    <!-- Save (Run is the single header button — phase 1). -->
+    <div class="border-t border-slate-200 pt-3 space-y-2">
+      <div class="text-xs text-slate-400">Press <span class="font-medium text-slate-500">Run</span> (top-right) to simulate, then save the result.</div>
+      <button type="button" @click="saveSimulation"
+              :disabled="loading.sim || sim.results.length === 0"
+              class="w-full rounded border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-sm disabled:opacity-50">
+        Save to disk
+        <span x-show="sim.results.length > 0" class="text-xs text-slate-500"
+              x-text="`(${sim.results.length} file${sim.results.length === 1 ? '' : 's'})`"></span>
+      </button>
+    </div>
+
+    <!-- Result list -->
+    <div x-show="sim.results.length > 0" class="border-t border-slate-200 pt-3 space-y-1">
+      <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Results</div>
+      <template x-for="r in sim.results" :key="r.name + '_' + r.seed">
+        <button type="button" @click="selectSimResult(r)"
+                :class="sim.selectedResult && sim.selectedResult.name === r.name && sim.selectedResult.seed === r.seed
+                  ? 'bg-accentSoft text-accent border-accent'
+                  : 'border-transparent hover:bg-slate-50'"
+                class="w-full text-left rounded border px-2 py-1 flex items-center justify-between text-xs">
+          <span class="truncate font-mono" x-text="r.name"></span>
+          <span class="text-slate-500 ml-2" x-text="`τ=${r.long_tau.toFixed(0)} · seed=${r.seed}`"></span>
+        </button>
+      </template>
+    </div>
+  </div>
+
+  <!-- Energy filter: Deconvolute mode only. Phase 4: a dropdown of checkboxes,
+       populated from the energies present in the loaded folder. -->
+  <div x-show="dataSource === 'experimental'" class="border-t border-slate-200 pt-4"
+       x-data="{ energyOpen: false }">
+    <div class="text-xs uppercase tracking-wide text-slate-500 mb-2">Energy filter</div>
+    <template x-if="energies.length === 0">
+      <div class="text-xs text-slate-400 italic">Load a folder to populate energies.</div>
+    </template>
+    <div x-show="energies.length > 0" class="relative">
+      <button type="button" @click="energyOpen = !energyOpen"
+              class="w-full flex items-center justify-between rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-sm">
+        <span x-text="energyFilterSummary"></span>
+        <span class="text-xs text-slate-400">&#9662;</span>
+      </button>
+      <div x-show="energyOpen" @click.outside="energyOpen = false"
+           class="absolute z-20 left-0 right-0 mt-1 rounded border border-slate-200 bg-white shadow-md p-2 space-y-1">
+        <div class="flex items-center justify-between text-xs pb-1 border-b border-slate-100">
+          <button type="button" class="text-accent hover:underline"
+                  @click="energies.forEach(e => e.enabled = true)">All</button>
+          <button type="button" class="text-slate-500 hover:underline"
+                  @click="energies.forEach(e => e.enabled = false)">None</button>
+        </div>
+        <template x-for="e in energies" :key="e.key">
+          <label class="flex items-center gap-2 cursor-pointer px-1 py-0.5 rounded hover:bg-slate-50">
+            <input type="checkbox" x-model="e.enabled" class="text-accent">
+            <span x-text="e.label"></span>
+          </label>
+        </template>
+      </div>
+    </div>
+  </div>
+</div>

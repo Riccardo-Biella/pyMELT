@@ -1,0 +1,532 @@
+<!-- Middle column.
+     TOP section    : Data | Resolution | Background | (Source TBD)
+                      All tabs bind to the selected sample/file's params.
+     BOTTOM section : Simulation (sim only) | MELT
+                      Per-sample analysis editing + MELT params.
+-->
+<div class="flex flex-col h-full min-h-0"
+     :class="dragging && 'select-none'"
+     x-data="{
+       topH: 50,
+       dragging: false,
+       startDrag() {
+         const top = this.$refs.splitTop.getBoundingClientRect().top;
+         const bottom = this.$refs.splitBottom.getBoundingClientRect().bottom;
+         const total = bottom - top;
+         if (total <= 0) return;
+         this.dragging = true;
+         const move = (ev) => {
+           let pct = ((ev.clientY - top) / total) * 100;
+           this.topH = Math.max(15, Math.min(85, pct));
+         };
+         const up = () => {
+           this.dragging = false;
+           window.removeEventListener('pointermove', move);
+           window.removeEventListener('pointerup', up);
+         };
+         window.addEventListener('pointermove', move);
+         window.addEventListener('pointerup', up);
+       }
+     }">
+
+  <!-- Selected sample/file banner -->
+  <div class="flex-shrink-0 px-4 py-2 border-b border-slate-200 bg-white flex items-center justify-between">
+    <div class="text-xs uppercase tracking-wide text-slate-500">
+      <span x-show="dataSource === 'experimental'">Selected file</span>
+      <span x-show="dataSource === 'simulator'">Selected sample</span>
+    </div>
+    <div class="text-xs font-mono text-slate-700 truncate ml-2"
+         x-text="selectedItemName || '— none —'"></div>
+  </div>
+
+  <!-- =================================================================
+       TOP: Data / Resolution / Background / (Source)
+       ================================================================= -->
+  <div x-ref="splitTop" :style="`flex: ${topH} 1 0%`"
+       class="p-4 min-h-0 overflow-y-auto scroll-thin space-y-3 text-sm">
+
+    <div class="flex gap-1 border-b border-slate-200 text-sm">
+      <template x-for="t in topTabs.filter(t =>
+            (!t.simOnly || dataSource === 'simulator') &&
+            (!t.expOnly || dataSource === 'experimental'))"
+                :key="t.key">
+        <button type="button" @click="activeTopTab = t.key"
+                :class="activeTopTab === t.key
+                  ? 'border-accent text-accent border-b-2 -mb-px'
+                  : 'border-transparent text-slate-600 hover:text-ink border-b-2 -mb-px'"
+                class="px-3 py-1.5" x-text="t.label"></button>
+      </template>
+    </div>
+
+    <!-- DATA tab -->
+    <div x-show="activeTopTab === 'data'" class="space-y-2 pt-1">
+      <template x-if="!selectedItem">
+        <div class="text-xs text-slate-400 italic">Select a sample on the left.</div>
+      </template>
+      <!-- Experimental data fields -->
+      <template x-if="dataSource === 'experimental' && selectedItem">
+        <div class="space-y-2">
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Binning</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.binning"
+                   :class="fieldStateClass('binning', selectedItem.data.binning)"
+                   :title="fieldTooltip('binning', selectedItem.data.binning)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">ps / channel</label>
+            <input type="text" inputmode="decimal" x-model="selectedItem.data.psperchannel"
+                   :class="fieldStateClass('psperchannel', selectedItem.data.psperchannel)"
+                   :title="fieldTooltip('psperchannel', selectedItem.data.psperchannel)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">left_of_max</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.left_of_max"
+                   :class="fieldStateClass('left_of_max', selectedItem.data.left_of_max)"
+                   :title="fieldTooltip('left_of_max', selectedItem.data.left_of_max)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">left_of_max_t0</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.left_of_max_t0"
+                   :class="fieldStateClass('left_of_max_t0', selectedItem.data.left_of_max_t0)"
+                   :title="fieldTooltip('left_of_max_t0', selectedItem.data.left_of_max_t0)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">stop_data</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.stop_data"
+                   :class="fieldStateClass('stop_data', selectedItem.data.stop_data)"
+                   :title="fieldTooltip('stop_data', selectedItem.data.stop_data)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+        </div>
+      </template>
+      <!-- Simulator data fields -->
+      <template x-if="dataSource === 'simulator' && selectedItem">
+        <div class="space-y-2">
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">ps / channel</label>
+            <input type="text" inputmode="decimal" x-model="selectedItem.data.psperchannel"
+                   :class="fieldStateClass('psperchannel', selectedItem.data.psperchannel)"
+                   :title="fieldTooltip('psperchannel', selectedItem.data.psperchannel)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">data_end</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.data_end"
+                   :class="fieldStateClass('data_end', selectedItem.data.data_end)"
+                   :title="fieldTooltip('data_end', selectedItem.data.data_end)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Counts / spectrum</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.counts"
+                   :class="fieldStateClass('counts', selectedItem.data.counts)"
+                   :title="fieldTooltip('counts', selectedItem.data.counts)"
+                   class="w-32 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Smoothness</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.data.sim_smoothness"
+                   :class="fieldStateClass('sim_smoothness', selectedItem.data.sim_smoothness)"
+                   :title="fieldTooltip('sim_smoothness', selectedItem.data.sim_smoothness)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- RESOLUTION tab -->
+    <div x-show="activeTopTab === 'resolution'" class="space-y-3 pt-1">
+      <template x-if="dataSource === 'simulator'">
+        <div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <label class="text-xs text-slate-600 flex-1">Preset</label>
+            <select x-model="sim.globals.resolution_key"
+                    class="rounded border border-slate-300 px-2 py-1 text-sm">
+              <template x-for="k in resolutionPresetKeys" :key="k">
+                <option :value="k" x-text="k"></option>
+              </template>
+            </select>
+          </div>
+          <div class="text-xs text-slate-500">Used by the simulator as the IRF (global).</div>
+        </div>
+      </template>
+      <template x-if="dataSource === 'experimental'">
+        <div class="space-y-2">
+          <template x-if="!selectedItem">
+            <div class="text-xs text-slate-400 italic">Select a file on the left.</div>
+          </template>
+          <template x-if="selectedItem">
+            <div class="flex items-center gap-2">
+              <label class="text-xs text-slate-600 flex-1">Preset</label>
+              <select x-model="selectedItem.resolution_key"
+                      class="rounded border border-slate-300 px-2 py-1 text-sm">
+                <template x-for="k in resolutionPresetKeys" :key="k">
+                  <option :value="k" x-text="k"></option>
+                </template>
+              </select>
+            </div>
+          </template>
+          <div class="text-xs text-slate-500">Auto-detected from the file's energy suffix; override per file.</div>
+        </div>
+      </template>
+
+      <!-- Resolution sweeping (phase 5). Shared across modes — binds to the
+           global resolutionSweep state. The swept scalar (one field of one
+           Gaussian) is applied to each file's (Deconvolute) / the sim's
+           (Simulate) own preset at run time; the server re-validates the index
+           per preset. The Gaussian dropdown follows resolutionSweepNGauss,
+           which tracks the active mode's preset. -->
+      <div class="border-t border-slate-200 pt-2 mt-2 space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" x-model="resolutionSweep.enabled" class="text-accent">
+            <span class="text-xs font-medium">Sweep resolution</span>
+          </label>
+          <span class="text-xs text-slate-500"
+                x-show="resolutionSweep.enabled"
+                x-text="`× ${resolutionSweepCount} variant${resolutionSweepCount === 1 ? '' : 's'}`"></span>
+        </div>
+        <template x-if="resolutionSweep.enabled">
+          <div class="space-y-2 pl-1">
+            <div class="grid grid-cols-[auto,1fr] gap-2 items-center">
+              <label class="text-xs text-slate-600 w-16">Field</label>
+              <select x-model="resolutionSweep.field"
+                      class="rounded border border-slate-300 px-2 py-1 text-sm">
+                <option value="FWHM">FWHM</option>
+                <option value="intensity">intensity</option>
+                <option value="shift">shift</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-[auto,1fr] gap-2 items-center">
+              <label class="text-xs text-slate-600 w-16">Gaussian</label>
+              <select x-model.number="resolutionSweep.index"
+                      class="rounded border border-slate-300 px-2 py-1 text-sm">
+                <template x-for="i in resolutionSweepNGauss" :key="i">
+                  <option :value="i - 1" x-text="`#${i}`"></option>
+                </template>
+              </select>
+            </div>
+            <div class="grid grid-cols-[auto,1fr] gap-2 items-center">
+              <label class="text-xs text-slate-600 w-16">Mode</label>
+              <select x-model="resolutionSweep.mode"
+                      class="rounded border border-slate-300 px-2 py-1 text-sm">
+                <option value="range">range</option>
+                <option value="list">list</option>
+              </select>
+            </div>
+            <div x-show="resolutionSweep.mode === 'range'" class="grid grid-cols-3 gap-1 text-xs">
+              <input type="text" inputmode="decimal" x-model="resolutionSweep.start"
+                     placeholder="start" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+              <input type="text" inputmode="decimal" x-model="resolutionSweep.stop"
+                     placeholder="stop" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+              <input type="text" inputmode="numeric" x-model="resolutionSweep.n"
+                     placeholder="n" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+            </div>
+            <input x-show="resolutionSweep.mode === 'list'" type="text"
+                   x-model="resolutionSweep.values"
+                   placeholder="180, 190, 200"
+                   class="w-full rounded border border-slate-300 px-1 py-0.5 text-xs font-mono">
+            <div class="text-xs text-slate-500">
+              Sweeps <span class="font-mono" x-text="resolutionSweepHashKey"></span> across each
+              <span x-text="dataSource === 'simulator' ? 'sample' : 'file'"></span>'s resolution preset.
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Preset editor (phase 8) -->
+      <div class="border-t border-slate-200 pt-2 mt-2 space-y-2">
+        <button type="button"
+          @click="showResolutionEditor = !showResolutionEditor"
+          class="text-xs text-slate-600 hover:text-accent flex items-center gap-1">
+          <span x-text="showResolutionEditor ? '▾' : '▸'"></span>
+          Manage presets
+          <span x-show="resolutionPresetsDirty"
+            class="ml-1 text-warn">●</span>
+        </button>
+        <div x-show="showResolutionEditor" class="space-y-3 pl-1">
+          <template x-for="key in resolutionPresetKeys" :key="key">
+            <div class="border border-slate-200 rounded p-2 space-y-1.5 bg-white">
+              <div class="flex items-center gap-2">
+                <input type="text" :value="key"
+                  @blur="renameResolutionPreset(key, $event.target.value)"
+                  class="flex-1 rounded border border-slate-300 px-2 py-1 text-xs font-mono">
+                <button type="button" @click="deleteResolutionPreset(key)"
+                  class="text-xs text-err hover:text-red-700" title="Delete">✕</button>
+              </div>
+              <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+                <label class="text-xs text-slate-500">n_gauss</label>
+                <input type="text" inputmode="numeric"
+                  :value="resolutionPresets[key].n_gauss"
+                  @input="setPresetNGauss(key, $event.target.value)"
+                  class="w-16 rounded border border-slate-300 px-2 py-1 text-xs font-mono">
+              </div>
+              <template x-for="i in resolutionPresets[key].n_gauss" :key="i">
+                <div class="grid grid-cols-[auto,1fr,1fr,1fr] gap-1 items-center text-xs">
+                  <span class="text-slate-400 w-6" x-text="'#' + i"></span>
+                  <input type="text" inputmode="decimal" placeholder="FWHM"
+                    :value="resolutionPresets[key].FWHM[i-1]"
+                    @input="resolutionPresets[key].FWHM[i-1] = parseNum($event.target.value); resolutionPresetsDirty = true"
+                    class="rounded border border-slate-300 px-1.5 py-0.5 font-mono">
+                  <input type="text" inputmode="decimal" placeholder="intensity"
+                    :value="resolutionPresets[key].intensity[i-1]"
+                    @input="resolutionPresets[key].intensity[i-1] = parseNum($event.target.value); resolutionPresetsDirty = true"
+                    class="rounded border border-slate-300 px-1.5 py-0.5 font-mono">
+                  <input type="text" inputmode="decimal" placeholder="shift"
+                    :value="resolutionPresets[key].shift[i-1]"
+                    @input="resolutionPresets[key].shift[i-1] = parseNum($event.target.value); resolutionPresetsDirty = true"
+                    class="rounded border border-slate-300 px-1.5 py-0.5 font-mono">
+                </div>
+              </template>
+            </div>
+          </template>
+          <div class="flex gap-2 pt-1">
+            <button type="button" @click="addResolutionPreset()"
+              class="text-xs rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1">+ New preset</button>
+            <button type="button" @click="saveResolutionPresets()"
+              :disabled="!resolutionPresetsDirty"
+              :class="resolutionPresetsDirty ? 'bg-accent text-white hover:bg-blue-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'"
+              class="text-xs rounded px-2 py-1">Save to disk</button>
+            <button type="button" @click="resetResolutionPresets()"
+              class="text-xs rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1">Reset to defaults</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BACKGROUND tab -->
+    <div x-show="activeTopTab === 'background'" class="space-y-2 pt-1">
+      <template x-if="!selectedItem">
+        <div class="text-xs text-slate-400 italic">Select a sample on the left.</div>
+      </template>
+      <template x-if="dataSource === 'experimental' && selectedItem">
+        <div class="space-y-2">
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Start channel</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.background.start_bg"
+                   :class="fieldStateClass('start_bg', selectedItem.background.start_bg)"
+                   :title="fieldTooltip('start_bg', selectedItem.background.start_bg)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Stop channel</label>
+            <input type="text" inputmode="numeric" x-model="selectedItem.background.stop_bg"
+                   :class="fieldStateClass('stop_bg', selectedItem.background.stop_bg)"
+                   :title="fieldTooltip('stop_bg', selectedItem.background.stop_bg)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+        </div>
+      </template>
+      <template x-if="dataSource === 'simulator' && selectedItem">
+        <div class="space-y-2">
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Const. background</label>
+            <input type="text" inputmode="decimal" x-model="selectedItem.background.const_background"
+                   :class="fieldStateClass('const_background', selectedItem.background.const_background)"
+                   :title="fieldTooltip('const_background', selectedItem.background.const_background)"
+                   class="w-24 rounded border px-2 py-1 text-sm font-mono">
+          </div>
+          <div class="text-xs text-slate-500">Flat counts/channel added to the simulated spectrum.</div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Draggable divider: resize the Data/Resolution/Background pane vs. the
+       Simulation/MELT pane. Defaults to a 50/50 split (topH=50). -->
+  <div @pointerdown.prevent="startDrag()"
+       class="flex-shrink-0 h-1.5 cursor-row-resize border-y border-slate-200 transition-colors"
+       :class="dragging ? 'bg-accent' : 'bg-slate-200 hover:bg-accent'"
+       title="Drag to resize"></div>
+
+  <!-- =================================================================
+       BOTTOM: Simulation (sim only) / MELT
+       ================================================================= -->
+  <div x-ref="splitBottom" :style="`flex: ${100 - topH} 1 0%`"
+       class="p-4 min-h-0 overflow-y-auto scroll-thin bg-slate-50 space-y-3 text-sm">
+
+    <div class="flex gap-1 border-b border-slate-200 text-sm">
+      <template x-for="t in bottomTabs.filter(t =>
+            (!t.simOnly || dataSource === 'simulator') &&
+            (!t.expOnly || dataSource === 'experimental'))"
+                :key="t.key">
+        <button type="button" @click="activeBottomTab = t.key"
+                :class="activeBottomTab === t.key
+                  ? 'border-accent text-accent border-b-2 -mb-px font-medium'
+                  : 'border-transparent text-slate-600 hover:text-ink border-b-2 -mb-px'"
+                class="px-3 py-1.5" x-text="t.label"></button>
+      </template>
+    </div>
+
+    <!-- SIMULATION tab (simulator only) -->
+    <div x-show="activeBottomTab === 'simulation' && dataSource === 'simulator'" class="space-y-4 pt-1">
+      <!-- Tau grid (global, for target LT) -->
+      <div>
+        <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Tau grid (global, target-LT preview)</div>
+        <div class="grid grid-cols-3 gap-2 items-center text-xs">
+          <label class="text-slate-600">Start (ps)</label>
+          <label class="text-slate-600">End (ps)</label>
+          <label class="text-slate-600">n points</label>
+          <input type="text" inputmode="numeric" x-model="sim.globals.tau_start"
+                 :class="fieldStateClass('tau_start', sim.globals.tau_start)"
+                 :title="fieldTooltip('tau_start', sim.globals.tau_start)"
+                 class="w-24 rounded border px-2 py-1 font-mono">
+          <input type="text" inputmode="numeric" x-model="sim.globals.tau_end"
+                 :class="fieldStateClass('tau_end', sim.globals.tau_end)"
+                 :title="fieldTooltip('tau_end', sim.globals.tau_end)"
+                 class="w-24 rounded border px-2 py-1 font-mono">
+          <input type="text" inputmode="numeric" x-model="sim.globals.tau_n"
+                 :class="fieldStateClass('tau_n', sim.globals.tau_n)"
+                 :title="fieldTooltip('tau_n', sim.globals.tau_n)"
+                 class="w-24 rounded border px-2 py-1 font-mono">
+        </div>
+      </div>
+
+      <!-- Per-sample seed + components -->
+      <template x-if="!selectedSample">
+        <div class="text-xs text-slate-400 italic">Add or select a sample on the left.</div>
+      </template>
+      <template x-if="selectedSample">
+        <div class="space-y-3">
+          <div class="grid grid-cols-[1fr,auto] gap-2 items-center">
+            <label class="text-xs text-slate-600">Seed</label>
+            <input type="text" inputmode="numeric" x-model="selectedSample.seed"
+                   class="w-24 rounded border border-slate-300 px-2 py-1 text-sm font-mono">
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="text-xs uppercase tracking-wide text-slate-500">
+                Components for <span class="font-mono normal-case" x-text="selectedSample.name"></span>
+              </div>
+              <button type="button" @click="simAddComponent"
+                      class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-0.5 text-xs">
+                + Add
+              </button>
+            </div>
+            <div class="text-xs text-slate-500 mb-2">
+              The last component's <code>mean</code> is the "long τ" used as the label in the sample list.
+            </div>
+            <div class="grid grid-cols-[auto,minmax(0,80px),minmax(0,80px),minmax(0,80px),auto] gap-1 items-center text-xs">
+              <div></div>
+              <div class="font-medium text-slate-600">Mean (ps)</div>
+              <div class="font-medium text-slate-600">FWHM (ps)</div>
+              <div class="font-medium text-slate-600">Intensity</div>
+              <div></div>
+              <template x-for="(c, idx) in selectedSample.components" :key="idx">
+                <div class="contents">
+                  <div class="text-slate-500 pr-1" x-text="`${idx+1}.`"></div>
+                  <input type="text" inputmode="numeric" x-model="c.mean"
+                         class="w-full rounded border border-slate-300 px-1 py-0.5 font-mono">
+                  <input type="text" inputmode="numeric" x-model="c.fwhm"
+                         class="w-full rounded border border-slate-300 px-1 py-0.5 font-mono">
+                  <input type="text" inputmode="decimal" x-model="c.intensity"
+                         class="w-full rounded border border-slate-300 px-1 py-0.5 font-mono">
+                  <button type="button" @click="simRemoveComponent(idx)"
+                          :disabled="selectedSample.components.length <= 1"
+                          class="rounded text-slate-400 hover:text-err disabled:opacity-30 px-1"
+                          title="Remove component">×</button>
+                </div>
+              </template>
+            </div>
+            <div class="text-xs text-slate-500 mt-1">
+              Σ intensity = <span x-text="selectedSample.components.reduce((s,c) => s + (parseNum(c.intensity) || 0), 0).toFixed(2)"></span>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- MELT tab -->
+    <div x-show="activeBottomTab === 'melt'" class="space-y-3 pt-1">
+      <!-- Sweep mode toggle (global) -->
+      <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" x-model="sweepMode.enabled" class="text-accent">
+          <span class="text-xs font-medium">Sweep mode</span>
+        </label>
+        <span class="text-xs text-slate-500"
+              x-show="sweepMode.enabled"
+              x-text="`${sweepTotalCombinations} combos`"></span>
+      </div>
+
+      <template x-if="!selectedItem">
+        <div class="text-xs text-slate-400 italic">Select a sample on the left to edit its parameters.</div>
+      </template>
+
+      <!-- Phase 3: unified per-sample params. Base values stay visible whether
+           or not sweep mode is on. In sweep mode each row also carries an
+           enable checkbox + range/list controls; the base input greys out
+           while that axis is swept (the sweep overrides it). -->
+      <template x-if="selectedItem">
+        <div class="space-y-3">
+          <div class="text-xs text-slate-500" x-show="!sweepMode.enabled">
+            Per-sample parameters (Data · Background · MELT).
+          </div>
+          <div class="text-xs text-slate-500" x-show="sweepMode.enabled">
+            Base values fill the non-swept axes. Each checked axis sweeps × every
+            file passing the energy filter.
+          </div>
+
+          <template x-for="grp in sweepGroups" :key="grp.section">
+            <div class="space-y-1.5">
+              <div class="text-[11px] uppercase tracking-wide text-slate-400" x-text="grp.label"></div>
+              <template x-for="p in grp.params" :key="p.key">
+                <div class="border border-slate-200 rounded px-2 py-1.5 bg-white">
+                  <div class="flex items-center gap-2">
+                    <input x-show="sweepMode.enabled" type="checkbox"
+                           x-model="sweepAxes[p.key].enabled"
+                           class="text-accent flex-shrink-0"
+                           :title="`Sweep ${p.label}`">
+                    <label class="text-xs font-mono truncate flex-1 min-w-0" x-text="p.label"></label>
+                    <input type="text" inputmode="decimal"
+                           x-model="selectedItem[grp.section][p.key]"
+                           :disabled="sweepMode.enabled && sweepAxes[p.key].enabled"
+                           :class="fieldStateClass(p.key, selectedItem[grp.section][p.key])"
+                           :title="fieldTooltip(p.key, selectedItem[grp.section][p.key])"
+                           class="w-28 rounded border px-2 py-1 text-sm font-mono disabled:bg-slate-100 disabled:text-slate-400">
+                    <select x-show="sweepMode.enabled && sweepAxes[p.key].enabled"
+                            x-model="sweepAxes[p.key].mode"
+                            class="rounded border border-slate-300 px-1 py-0.5 text-xs">
+                      <option value="range">range</option>
+                      <option value="list">list</option>
+                    </select>
+                  </div>
+                  <template x-if="sweepMode.enabled && sweepAxes[p.key].enabled">
+                    <div class="mt-1.5">
+                      <div x-show="sweepAxes[p.key].mode === 'range' || sweepAxes[p.key].mode === 'log'"
+                           class="grid grid-cols-3 gap-1 text-xs">
+                        <input type="text" inputmode="decimal" x-model="sweepAxes[p.key].start"
+                               placeholder="start" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+                        <input type="text" inputmode="decimal" x-model="sweepAxes[p.key].stop"
+                               placeholder="stop" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+                        <input type="text" inputmode="numeric" x-model="sweepAxes[p.key].n"
+                               placeholder="n" class="rounded border border-slate-300 px-1 py-0.5 font-mono">
+                      </div>
+                      <input x-show="sweepAxes[p.key].mode === 'list'" type="text"
+                             x-model="sweepAxes[p.key].values"
+                             placeholder="1e-7, 1e-6, 1e-5"
+                             class="w-full rounded border border-slate-300 px-1 py-0.5 text-xs font-mono">
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <!-- Pre-flight summary from the last submit, if any -->
+          <div x-show="sweepMode.enabled && sweepPreflightLast"
+               class="text-xs text-slate-600 border-t border-slate-200 pt-2">
+            <span x-text="`Last pre-flight: ${sweepPreflightLast?.total} combos · ${sweepPreflightLast?.cached} cached · ${sweepPreflightLast?.pending} pending`"></span>
+            <span x-show="sweepPreflightLast?.eta_seconds"
+                  x-text="` · ~${Math.round((sweepPreflightLast?.eta_seconds || 0) / 60)} min`"></span>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>

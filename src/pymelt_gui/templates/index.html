@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+
+{% block body %}
+<div
+  x-data="pymeltApp"
+  x-cloak
+  class="h-full grid"
+  style="grid-template-rows: auto auto 1fr;"
+>
+  <!-- Top action bar -->
+  <header class="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
+    <div class="flex items-center gap-4">
+      <div class="font-semibold text-lg tracking-tight">pyMELT</div>
+      <!-- Phase 1: two big mode buttons. The active one is highlighted blue and
+           decides the whole UI (data source, middle panel, plot kinds). -->
+      <div id="tour-mode" class="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-medium">
+        <button
+          type="button"
+          @click="setMode('simulator')"
+          :class="dataSource === 'simulator'
+            ? 'bg-accent text-white'
+            : 'bg-white text-slate-600 hover:bg-slate-50'"
+          class="px-5 py-1.5"
+        >Simulate</button>
+        <button
+          type="button"
+          @click="setMode('experimental')"
+          :class="dataSource === 'experimental'
+            ? 'bg-accent text-white'
+            : 'bg-white text-slate-600 hover:bg-slate-50'"
+          class="px-5 py-1.5 border-l border-slate-300"
+        >Deconvolute</button>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        id="tour-run"
+        class="rounded bg-accent text-white hover:bg-blue-700 px-4 py-1 text-sm font-medium disabled:opacity-50"
+        @click="run"
+        :disabled="runDisabled"
+        :title="dataSource === 'simulator'
+          ? 'Run the simulator (R)'
+          : batchMode.enabled
+            ? 'Run pyMELT for the checked samples (R)'
+            : 'Run pyMELT — single file or parameter sweep (R)'"
+      >
+        <span x-text="runLabel"></span>
+      </button>
+      <button
+        type="button"
+        x-show="loading.run"
+        class="rounded border border-err text-err hover:bg-red-50 px-3 py-1 text-sm font-medium"
+        @click="cancelBatch"
+      >Cancel</button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-sm"
+        title="Keyboard shortcuts & tour (press ?)"
+        @click="shortcutsOpen = !shortcutsOpen"
+      >?</button>
+      <button
+        type="button"
+        class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-sm"
+        title="Settings"
+        @click="onSettings"
+      >&#9881;</button>
+    </div>
+  </header>
+
+  <!-- Status bar (always visible, just under the action bar per §5) -->
+  <div
+    class="border-b border-slate-200 bg-slate-50 px-4 py-1.5 text-xs"
+    :class="status.kind === 'error' ? 'text-err' : status.kind === 'busy' ? 'text-accent' : 'text-slate-600'"
+  >
+    <div class="flex items-center gap-3">
+      <!-- Progress bar (only when busy) -->
+      <div
+        x-show="status.kind === 'busy'"
+        class="flex-shrink-0 h-1.5 w-40 rounded bg-slate-200 overflow-hidden"
+      >
+        <div
+          class="h-full bg-accent transition-all"
+          :style="`width: ${status.percent}%`"
+        ></div>
+      </div>
+      <div class="flex-1 truncate" x-text="status.message"></div>
+      <div class="flex-shrink-0 text-slate-500 hidden sm:block" x-text="status.detail"></div>
+    </div>
+  </div>
+
+  <!-- Three-column workbench -->
+  <main
+    class="grid min-h-0"
+    style="grid-template-columns: minmax(260px, 320px) minmax(320px, 380px) minmax(420px, 1fr);"
+  >
+    <aside class="border-r border-slate-200 bg-white min-h-0 overflow-y-auto scroll-thin">
+      {% include "_data_panel.html" %}
+    </aside>
+
+    <section id="tour-model" class="border-r border-slate-200 bg-white min-h-0 overflow-y-auto scroll-thin">
+      {% include "_model_panel.html" %}
+    </section>
+
+    <section class="bg-white min-h-0 overflow-y-auto scroll-thin">
+      {% include "_plot_panel.html" %}
+    </section>
+  </main>
+
+  <!-- Toast (fixed, bottom-right). Shown after Save in simulator etc. -->
+  <div
+    x-show="toast.show"
+    x-transition.opacity
+    class="fixed bottom-4 right-4 max-w-md rounded-lg border border-slate-200 bg-white shadow-lg px-4 py-3 text-sm z-50 flex items-start gap-3"
+  >
+    <div class="flex-1 text-slate-700" x-text="toast.message"></div>
+    <button
+      type="button"
+      x-show="toast.actionLabel"
+      @click="runToastAction"
+      class="rounded bg-accent text-white hover:bg-blue-700 px-3 py-1 text-xs font-medium whitespace-nowrap"
+      x-text="toast.actionLabel"
+    ></button>
+    <button
+      type="button"
+      @click="dismissToast"
+      class="text-slate-400 hover:text-slate-600 -mt-1 -mr-1"
+      title="Dismiss"
+    >&times;</button>
+  </div>
+
+  <!-- Phase 11: 3-step onboarding tour. Spotlight uses an inset box-shadow
+       trick so we don't need a clip-path / SVG mask. -->
+  <template x-if="tour.active">
+    <div class="fixed inset-0 z-[60] pointer-events-none">
+      <!-- Spotlight: rect over the target with a huge box-shadow creating the dimmed surround -->
+      <div class="absolute rounded-md ring-2 ring-accent transition-all duration-200"
+           :style="`top:${tour.rect.top - 6}px; left:${tour.rect.left - 6}px;
+                    width:${tour.rect.width + 12}px; height:${tour.rect.height + 12}px;
+                    box-shadow: 0 0 0 9999px rgba(15,23,42,0.55);`"></div>
+      <!-- Tooltip card -->
+      <div class="absolute pointer-events-auto w-72 rounded-lg bg-white shadow-xl border border-slate-200 p-4 text-sm transition-all duration-200"
+           :style="`top:${tour.tipTop}px; left:${tour.tipLeft}px;`">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-slate-500"
+                x-text="`Step ${tour.step + 1} of ${tour.steps.length}`"></span>
+          <button @click="skipTour" class="text-slate-400 hover:text-slate-600 text-xs">Skip</button>
+        </div>
+        <div class="font-medium text-slate-800 mb-1"
+             x-text="tour.steps[tour.step].title"></div>
+        <div class="text-slate-600 text-xs mb-3 leading-relaxed"
+             x-text="tour.steps[tour.step].body"></div>
+        <div class="flex justify-between items-center">
+          <button @click="prevTour" :disabled="tour.step === 0"
+                  class="text-xs text-slate-500 hover:text-accent disabled:opacity-30">‹ Back</button>
+          <button @click="nextTour"
+                  class="rounded bg-accent text-white px-3 py-1 text-xs font-medium hover:bg-blue-700"
+                  x-text="tour.step === tour.steps.length - 1 ? 'Got it' : 'Next ›'"></button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- Phase 11: keyboard shortcuts cheatsheet -->
+  <div x-show="shortcutsOpen" @click.outside="shortcutsOpen = false"
+       x-transition.opacity
+       class="fixed bottom-4 left-4 max-w-sm rounded-lg border border-slate-200 bg-white shadow-lg p-4 text-sm z-50">
+    <div class="flex items-center justify-between mb-2">
+      <div class="font-medium text-slate-800">Keyboard shortcuts</div>
+      <button @click="shortcutsOpen = false"
+              class="text-slate-400 hover:text-slate-600">&times;</button>
+    </div>
+    <div class="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-xs">
+      <kbd class="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[10px]">R</kbd>
+      <span class="text-slate-600">Run — simulate or deconvolute (active mode)</span>
+      <kbd class="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd>
+      <span class="text-slate-600">Cancel running job · close tour/popover</span>
+      <kbd class="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[10px]">?</kbd>
+      <span class="text-slate-600">Toggle this cheatsheet</span>
+    </div>
+    <button @click="startTour(); shortcutsOpen = false"
+            class="mt-3 w-full rounded border border-slate-300 hover:bg-slate-50 py-1 text-xs">
+      Show tour again
+    </button>
+  </div>
+
+  <!-- Settings modal (folder paths + about). -->
+  <div x-show="settings.open" x-transition.opacity
+       class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4"
+       @click.self="settings.open = false">
+    <div class="w-full max-w-lg rounded-lg bg-white shadow-xl border border-slate-200 p-5 text-sm">
+      <div class="flex items-center justify-between mb-3">
+        <div class="font-semibold text-base">Settings</div>
+        <button @click="settings.open = false"
+                class="text-slate-400 hover:text-slate-600">&times;</button>
+      </div>
+
+      <div x-show="settings.loading" class="text-slate-500 text-xs py-4">Loading…</div>
+
+      <template x-if="settings.info">
+        <div class="space-y-4">
+          <!-- Folder paths -->
+          <div>
+            <div class="text-xs uppercase tracking-wide text-slate-500 mb-2">Folders</div>
+            <div class="space-y-1.5">
+              <template x-for="row in [
+                  {key:'data',  label:'Data'},
+                  {key:'cache', label:'Cache (AnalysisResults)'},
+                  {key:'plots', label:'Plots'}]" :key="row.key">
+                <div class="flex items-center gap-2">
+                  <span class="w-40 flex-shrink-0 text-slate-600" x-text="row.label"></span>
+                  <code class="flex-1 min-w-0 truncate text-xs text-slate-500"
+                        :title="settings.info.paths[row.key].path"
+                        x-text="settings.info.paths[row.key].path"></code>
+                  <span x-show="!settings.info.paths[row.key].exists"
+                        class="text-xs text-warn flex-shrink-0" title="folder not found">missing</span>
+                  <button type="button" @click="openConfiguredFolder(row.key)"
+                          :disabled="!settings.info.paths[row.key].exists"
+                          class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-0.5 text-xs disabled:opacity-40 flex-shrink-0">
+                    Open
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- About -->
+          <div class="border-t border-slate-200 pt-3">
+            <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">About</div>
+            <div class="text-xs text-slate-600 space-y-0.5">
+              <div>pyMELT GUI · version <span x-text="settings.info.version"></span></div>
+              <div class="text-slate-400">MaxEnt PALS analyser — Flask + Alpine + Plotly</div>
+              <div class="truncate" :title="settings.info.repo_root">
+                <span class="text-slate-400">repo:</span>
+                <code x-text="settings.info.repo_root"></code>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+<!-- Phase 9: style popover (color + linestyle for one sample chip).
+     Included from _data_panel.html in both experimental and simulator
+     branches; the active chip is identified by stylingMode + stylingFor. -->
+<div class="flex items-center justify-between">
+  <span class="font-medium text-slate-600">Trace style</span>
+  <button type="button" @click="closeStyling()"
+          class="text-slate-400 hover:text-slate-600 text-base leading-none">×</button>
+</div>
+
+<!-- Palette swatches + custom color + Auto reset -->
+<div>
+  <div class="text-slate-500 mb-1">Color</div>
+  <div class="flex flex-wrap gap-1 items-center">
+    <template x-for="c in stylePalette" :key="c">
+      <button type="button" @click="setStyleColor(c)"
+              :title="c"
+              :style="`background:${c}`"
+              class="w-5 h-5 rounded-sm border border-slate-300 hover:ring-2 ring-accent"></button>
+    </template>
+    <label class="ml-1 inline-flex items-center cursor-pointer"
+           :title="'Custom color'">
+      <input type="color"
+             :value="(_stylingTarget() && _stylingTarget().style && _stylingTarget().style.color) || '#000000'"
+             @input="setStyleColor($event.target.value)"
+             class="w-5 h-5 cursor-pointer border-0 p-0 bg-transparent">
+    </label>
+    <button type="button" @click="setStyleColor(null)"
+            class="ml-1 rounded border border-slate-300 px-1.5 py-0.5 text-[10px] hover:bg-slate-50"
+            title="Use palette default (no override)">Auto</button>
+  </div>
+</div>
+
+<!-- Linestyle dropdown -->
+<div>
+  <div class="text-slate-500 mb-1">Linestyle</div>
+  <div class="grid grid-cols-4 gap-1">
+    <template x-for="ls in linestyleOptions" :key="ls">
+      <button type="button" @click="setStyleLinestyle(ls)"
+              :class="(_stylingTarget() && _stylingTarget().style && _stylingTarget().style.linestyle === ls)
+                ? 'bg-accentSoft text-accent border-accent'
+                : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'"
+              class="rounded border px-1.5 py-0.5 text-[10px]"
+              x-text="ls"></button>
+    </template>
+  </div>
+</div>
+
+<div class="flex justify-end pt-1 border-t border-slate-100">
+  <button type="button" @click="clearStyle()"
+          class="text-[10px] text-slate-500 hover:text-err">Clear override</button>
+</div>

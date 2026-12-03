@@ -1,0 +1,204 @@
+<!-- Right column: PLOTS (single swap-in viewport + plot-kind buttons) -->
+<div class="p-4 flex flex-col h-full min-h-0 gap-3 text-sm">
+  <div class="flex items-center justify-between gap-2">
+    <div class="text-xs uppercase tracking-wide text-slate-500">Plots</div>
+    <div class="flex items-center gap-2">
+    <div class="relative" x-data="{ sessionOpen: false }">
+      <button
+        type="button"
+        @click="sessionOpen = !sessionOpen"
+        class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1 text-sm flex items-center gap-1"
+      >Session <span class="text-xs">&#9662;</span></button>
+      <div
+        x-show="sessionOpen"
+        @click.outside="sessionOpen = false"
+        class="absolute right-0 mt-1 w-48 rounded border border-slate-200 bg-white shadow-md text-sm z-10"
+      >
+        <button type="button" @click="sessionOpen = false; saveSession()"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">Save…</button>
+        <button type="button" @click="sessionOpen = false; loadSession()"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">Load…</button>
+        <button type="button" @click="sessionOpen = false; resetSession()"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50 text-err">Reset</button>
+      </div>
+    </div>
+    <div class="relative" x-data="{ exportOpen: false }">
+      <button
+        type="button"
+        @click="exportOpen = !exportOpen"
+        :disabled="loading.export || !_exportAvailable()"
+        :class="(loading.export || !_exportAvailable())
+          ? 'opacity-50 cursor-not-allowed'
+          : 'hover:bg-slate-50'"
+        class="rounded border border-slate-300 bg-white px-3 py-1 text-sm flex items-center gap-1"
+        :title="!_exportAvailable() ? 'Run a single MELT or a sweep first' : ''"
+      ><span x-text="loading.export ? 'Exporting…' : 'Export'"></span><span class="text-xs">&#9662;</span></button>
+      <div
+        x-show="exportOpen"
+        @click.outside="exportOpen = false"
+        class="absolute right-0 mt-1 w-56 rounded border border-slate-200 bg-white shadow-md text-sm z-10"
+      >
+        <button type="button" @click="exportOpen = false; exportCurrent('png')"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">PNG (publication)</button>
+        <button type="button" @click="exportOpen = false; exportCurrent('pdf')"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">PDF (vector)</button>
+        <button type="button" @click="exportOpen = false; exportCurrent('csv_distribution')"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">CSV — distribution</button>
+        <button type="button" @click="exportOpen = false; exportCurrent('csv_components')"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">CSV — components</button>
+        <button type="button" @click="exportOpen = false; exportCurrent('zip_npz')"
+          class="block w-full text-left px-3 py-1.5 hover:bg-slate-50">ZIP — raw .npz</button>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Plot kind selector (phase 1): each mode shows only its own kinds —
+       Simulate → Raw + Target vs simulated; Deconvolute → Raw + the 5 MELT plots. -->
+  <div id="tour-plots" class="flex flex-wrap gap-1 items-center">
+    <template x-for="k in plotKinds.filter(k =>
+          (!k.simOnly || dataSource === 'simulator') &&
+          (!k.expOnly || dataSource === 'experimental'))" :key="k.key">
+      <button
+        type="button"
+        @click="setPlotKind(k.key)"
+        :disabled="k.key === 'decoupled' && comparisonSelectedCount < 2"
+        :title="k.key === 'decoupled' && comparisonSelectedCount < 2
+          ? 'Check at least two samples in the file list'
+          : ''"
+        :class="activePlotKind === k.key
+          ? 'bg-accentSoft text-accent border-accent'
+          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'"
+        class="rounded border px-2.5 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+        x-text="k.label"
+      ></button>
+    </template>
+    <!-- Annotation toggle is meaningful for the fitted single distribution. -->
+    <label x-show="activePlotKind === 'distribution'"
+           class="flex items-center gap-1 ml-2 text-xs text-slate-600 cursor-pointer">
+      <input type="checkbox" x-model="annotatePeaks"
+             @change="setPlotKind(activePlotKind)" class="text-accent">
+      Annotate τ peaks
+    </label>
+  </div>
+
+  <!-- Plot-kind options drawer: per-kind extras that don't fit in the global
+       toolbar above. Visible only when the matching kind is active. -->
+  <div x-show="activePlotKind === 'decoupled'"
+       class="bg-slate-50 border border-slate-200 rounded px-2 py-2 text-xs space-y-2">
+    <div class="flex items-center gap-2">
+      <span class="text-slate-500 flex-shrink-0">Result</span>
+      <select x-model="comparison.mode"
+              @change="setComparisonMode($event.target.value)"
+              class="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs">
+        <option value="current">Current form values</option>
+        <option value="variant">Shared sweep variant</option>
+      </select>
+
+      <select x-show="comparison.mode === 'variant'"
+              x-model="comparison.variantId"
+              @change="setPlotKind('decoupled')"
+              :disabled="comparison.loading || comparisonCompleteVariants.length === 0"
+              class="flex-1 min-w-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs disabled:opacity-50">
+        <option value="" disabled
+                x-text="comparison.loading ? 'Loading variants…' : 'No shared variant available'"></option>
+        <template x-for="v in comparison.variants" :key="v.id">
+          <option :value="v.id" :disabled="!v.complete || (v.ambiguous_samples || []).length > 0"
+                  x-text="`${v.label} · ${v.coverage}/${v.total_samples}${(v.failed_samples || []).length ? ' · ⚠ MaxEnt' : ''}`"></option>
+        </template>
+      </select>
+
+      <button type="button" @click="comparison.scopeKey = ''; setPlotKind('decoupled')"
+              class="rounded border border-slate-300 bg-white hover:bg-slate-50 px-2 py-0.5 whitespace-nowrap">
+        Refresh
+      </button>
+    </div>
+
+    <div class="text-slate-500">
+      <span x-show="comparison.mode === 'current'">
+        Matches each checked sample against the values currently shown in the form.
+      </span>
+      <span x-show="comparison.mode === 'variant' && selectedComparisonVariant"
+            x-text="`Using one identical cached parameter set for all ${comparisonSelectedCount} checked samples.`"></span>
+      <span x-show="comparison.mode === 'variant' && !comparison.loading && comparisonCompleteVariants.length === 0"
+            class="text-warn">
+        No cached parameter set covers every checked sample.
+      </span>
+      <span x-show="comparison.mode === 'variant' && comparisonIncompleteVariantCount > 0"
+            class="ml-1"
+            x-text="`${comparisonIncompleteVariantCount} incomplete or ambiguous variant${comparisonIncompleteVariantCount === 1 ? '' : 's'} disabled.`"></span>
+    </div>
+  </div>
+  <div x-show="activePlotKind === 'paramsEffect'"
+       class="flex gap-2 items-center bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs">
+    <span class="text-slate-500">Sample</span>
+    <select x-model="paramsEffectChoice.sample"
+            @change="setPlotKind('paramsEffect')"
+            class="rounded border border-slate-300 px-1 py-0.5 text-xs">
+      <template x-for="s in _sweepSampleNames()" :key="s">
+        <option :value="s" x-text="s"></option>
+      </template>
+    </select>
+    <span class="text-slate-500 ml-2">Parameter</span>
+    <select x-model="paramsEffectChoice.parameter"
+            @change="setPlotKind('paramsEffect')"
+            class="rounded border border-slate-300 px-1 py-0.5 text-xs">
+      <template x-for="k in (lastSweep && lastSweep.axes_swept) || []" :key="k">
+        <option :value="k" x-text="k"></option>
+      </template>
+    </select>
+  </div>
+  <div x-show="activePlotKind === 'vsProperty'"
+       class="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs space-y-1">
+    <div class="text-slate-600">
+      Sample-to-property mapping (one per line, e.g. <code>WB100: 100</code>):
+    </div>
+    <textarea x-model="vsPropertyMap"
+              @blur="setPlotKind('vsProperty')"
+              rows="4"
+              placeholder="WB100: 100&#10;WB150: 150&#10;WB200: 200"
+              class="w-full rounded border border-slate-300 px-2 py-1 text-xs font-mono"></textarea>
+    <button type="button" @click="setPlotKind('vsProperty')"
+            class="rounded bg-accent text-white hover:bg-blue-700 px-2 py-0.5 text-xs">
+      Replot
+    </button>
+  </div>
+
+  <!-- Plot viewport. Placeholder visible when nothing is selected in the current mode. -->
+  <div class="flex-1 min-h-0 relative rounded border border-slate-200 bg-slate-50 overflow-hidden">
+    <div id="plot-viewport" class="absolute inset-0"></div>
+    <div
+      x-show="!selectedFile && !sim.selectedResult && !lastResult"
+      class="absolute inset-0 flex items-center justify-center text-xs text-slate-400 pointer-events-none"
+    >
+      No data yet. <span x-show="dataSource === 'experimental'">Pick a folder and click a sample.</span>
+      <span x-show="dataSource === 'simulator'">Run the simulator and click a result.</span>
+    </div>
+  </div>
+
+  <!-- Components table — populated by runBatch -->
+  <div class="rounded border border-slate-200 bg-white p-2 text-xs">
+    <div class="font-medium text-slate-600 mb-1">Components (τ, σ, intensity, FWHM)</div>
+    <div x-show="components.length === 0" class="italic text-slate-400">Populated after first run.</div>
+    <table x-show="components.length > 0" class="w-full text-xs">
+      <thead class="text-slate-500">
+        <tr>
+          <th class="text-right pr-2">τ (ps)</th>
+          <th class="text-right pr-2">σ (ps)</th>
+          <th class="text-right pr-2">I (%)</th>
+          <th class="text-right pr-2">FWHM (ps)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <template x-for="(c, idx) in components" :key="idx">
+          <tr class="border-t border-slate-100">
+            <td class="text-right pr-2 font-mono" x-text="c.tau != null ? c.tau.toFixed(1) : '—'"></td>
+            <td class="text-right pr-2 font-mono" x-text="c.sigma != null ? c.sigma.toFixed(1) : '—'"></td>
+            <td class="text-right pr-2 font-mono" x-text="c.intensity != null ? c.intensity.toFixed(2) : '—'"></td>
+            <td class="text-right pr-2 font-mono" x-text="c.fwhm != null ? c.fwhm.toFixed(0) : '—'"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+/* Hide Alpine-controlled elements until Alpine initializes, to avoid flicker. */
+[x-cloak] { display: none !important; }
+
+/* Subtle scrollbar inside panels so they don't dominate the visual. */
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.18); border-radius: 3px; }
+.scroll-thin::-webkit-scrollbar-track { background: transparent; }
